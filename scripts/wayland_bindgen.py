@@ -53,7 +53,7 @@ Lowering rules (requests, verified against libwayland-client ABI):
   * libwayland-client exports no per-request symbols (wl_surface_commit etc.
     are header-inline only). Requests lower to wl_proxy_marshal_array /
     wl_proxy_marshal_array_constructor_versioned via Mojo `external_call`.
-  * Opaque handles = Pointer[NoneType, MutUntrackedOrigin]; null check via Int(ptr)==0.
+  * Opaque handles = Pointer[NoneType, MutUnsafeUntrackedOrigin]; null check via Int(ptr)==0.
   * Requests with new_id return a new handle (constructor path); destructors
     marshal then call wl_proxy_destroy.
   * Closure args are indexed by WIRE-SIGNATURE POSITION, not dense-packed:
@@ -75,7 +75,7 @@ from typing import Dict, List, Optional, Tuple
 # aliases defined once in wayland/core.mojo — change them THERE, not here,
 # unless the alias form itself becomes invalid.
 
-MOJO_PTR = "Pointer[NoneType, MutUntrackedOrigin]"  # [SYNTAX] opaque handle type
+MOJO_PTR = "Pointer[NoneType, MutUnsafeUntrackedOrigin]"  # [SYNTAX] opaque handle type
 
 # (xml type, interface attr present?) -> (mojo type, wl_argument tag)
 # wl_argument tags: i(int) u(uint) f(fixed) s(string) o(object) n(new_id) a(array) h(fd)
@@ -412,12 +412,12 @@ def emit_interface_module(proto: Protocol) -> str:
             parts.append("")
         # event capture: listen + typed per-event poll/pop accessors
         # [SYNTAX] out-param pattern: shim writes one pointer into a
-        # single-slot buffer, so the param is Pointer[WLPtr, MutUntrackedOrigin]
+        # single-slot buffer, so the param is Pointer[WLPtr, MutUnsafeUntrackedOrigin]
         # (a pointer TO the slot), not the slot's value type.
         if iface.events:
             short = snake(iface.name)
             parts.append(
-                f"def {short}_listen(self: WLPtr, out_queue: Pointer[WLPtr, MutUntrackedOrigin]) -> Int32:"
+                f"def {short}_listen(self: WLPtr, out_queue: Pointer[WLPtr, MutUnsafeUntrackedOrigin]) -> Int32:"
                 f'\n    """Register the capture dispatcher on {iface.name} and write'
                 f'\n    the queue handle to out_queue[0]. Pop events from that queue."""'
                 f"\n    return _shim_listen(self, \"{iface.name}\", out_queue)"
@@ -429,7 +429,7 @@ def emit_interface_module(proto: Protocol) -> str:
                 non_new = [a for a in ev.args if a.type != "new_id"]
                 if non_new:
                     ev_blocks.append(
-                        f"def {dec}(queue: WLPtr, out_args: Pointer[WLArgument, MutUntrackedOrigin]) -> Bool:"
+                        f"def {dec}(queue: WLPtr, out_args: Pointer[WLArgument, MutUnsafeUntrackedOrigin]) -> Bool:"
                         f'\n    """Pop the next pending {ev.name} event into out_args (len {len(non_new)}). False = none."""'
                         f"\n    var rc = _shim_event_pop(queue, {ev.opcode}, out_args)"
                         f"\n    return rc == {ev.opcode}"

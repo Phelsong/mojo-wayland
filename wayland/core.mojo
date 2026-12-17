@@ -41,9 +41,10 @@
 #   - external_call gotchas live at each stub below (zero-arg UB, void returns);
 #     VERIFIED STATUS on 1.1.0 (2026-09) lives at wl_display_connect below and
 #     in tests/test_ffi_probe.mojo (re-run those probes per upgrade).
-#   - Pointer origin spellings (MutUntrackedOrigin) come from std.memory and
-#     have been renamed between 1.0 and 1.1; WLPtr/WLString alias them here
-#     so generated code stays stable across renames.
+#   - Pointer origin spellings come from std.memory and have been renamed
+#     between releases (MutUntrackedOrigin -> MutUnsafeUntrackedOrigin in 1.3);
+#     WLPtr/WLString alias them here so generated code stays stable across
+#     renames.
 #   - `unsafe_offset=` kwarg indexing is REQUIRED for raw Pointer element
 #     stores past the derived bounds; plain p[i] fails the bounds check.
 #     Value-type Array[Byte, N] keeps ordinary bounds-checked arr[i].
@@ -51,7 +52,7 @@
 from std.ffi import external_call
 from std.memory import stack_allocation
 
-comptime MUT_PTR = Pointer[NoneType, MutUntrackedOrigin]
+comptime MUT_PTR = Pointer[NoneType, MutUnsafeUntrackedOrigin]
 
 # Opaque object handle. All wl_* objects (display, surface, seat, ...) are
 # pointers to wl_proxy internally.
@@ -59,14 +60,14 @@ comptime WLPtr = MUT_PTR
 
 # A protocol string argument. The C shim copies to a NUL-terminated buffer
 # that lives for the duration of the request; Mojo side just carries bytes.
-comptime WLString = Pointer[Byte, MutUntrackedOrigin]
+comptime WLString = Pointer[Byte, MutUnsafeUntrackedOrigin]
 
 # Max protocol args of any single event across known protocols.
 # MUST equal SHIM_MAX_ARGS in wayland/c/shim.c (see [SYNC:shim] above).
 comptime MAX_EVENT_ARGS = 16
 
 
-def _cstr(mut s: String) -> Pointer[Int8, MutUntrackedOrigin]:
+def _cstr(mut s: String) -> Pointer[Int8, MutUnsafeUntrackedOrigin]:
     """Null-terminated C char* view into a CALLER-OWNED mutable String.
 
     [SYNC:bindgen] this helper exists so the bindgen's fixed import list
@@ -81,7 +82,7 @@ def _cstr(mut s: String) -> Pointer[Int8, MutUntrackedOrigin]:
     passed the same binary end to end). Do NOT re-add an internal copy and
     return a view into it: that view dies with this helper's frame
     (use-after-return)."""
-    return rebind[Pointer[Int8, MutUntrackedOrigin]](s.as_c_string_span())
+    return rebind[Pointer[Int8, MutUnsafeUntrackedOrigin]](s.as_c_string_span())
 
 
 def _shim_interface(name: String) -> WLPtr:
@@ -94,14 +95,14 @@ def _shim_interface(name: String) -> WLPtr:
     var owned = String(name)
     var cs = owned.as_c_string_span()
     return external_call["wayland_shim_interface", WLPtr](
-        rebind[Pointer[Int8, MutUntrackedOrigin]](cs)
+        rebind[Pointer[Int8, MutUnsafeUntrackedOrigin]](cs)
     )
 
 
 def _proxy_constructor_versioned(
     proxy: WLPtr,
     opcode: UInt32,
-    args: Pointer[WLArgument, MutUntrackedOrigin],
+    args: Pointer[WLArgument, MutUnsafeUntrackedOrigin],
     iface_name: String,
     version: UInt32,
 ) raises -> WLPtr:
@@ -130,7 +131,7 @@ def _proxy_constructor_versioned(
 def _shim_listen(
     proxy: WLPtr,
     iface_name: String,
-    out_queue: Pointer[WLPtr, MutUntrackedOrigin],
+    out_queue: Pointer[WLPtr, MutUnsafeUntrackedOrigin],
 ) -> Int32:
     """Install the capture dispatcher on a proxy. Returns 0 on success and
     writes the queue handle to out_queue (out param: the C side writes one
@@ -140,14 +141,14 @@ def _shim_listen(
     var owned = String(iface_name)
     var cs = owned.as_c_string_span()
     return external_call["wayland_shim_listen", Int32](
-        proxy, rebind[Pointer[Int8, MutUntrackedOrigin]](cs), out_queue
+        proxy, rebind[Pointer[Int8, MutUnsafeUntrackedOrigin]](cs), out_queue
     )
 
 
 def _shim_event_pop(
     queue: WLPtr,
     opcode: UInt32,
-    out_args: Pointer[WLArgument, MutUntrackedOrigin],
+    out_args: Pointer[WLArgument, MutUnsafeUntrackedOrigin],
 ) -> Int32:
     """Pop one captured event into out_args. Returns its opcode or -1.
     Any returned string args are malloc'd copies owned by the caller
@@ -220,7 +221,7 @@ def wl_display_get_error(display: WLPtr) -> Int32:
 def wl_display_get_protocol_error(
     display: WLPtr,
     out_interface: WLPtr,
-    out_id: Pointer[UInt32, MutUntrackedOrigin],
+    out_id: Pointer[UInt32, MutUnsafeUntrackedOrigin],
 ) -> UInt32:
     return external_call["wl_display_get_protocol_error", UInt32](
         display, out_interface, out_id
@@ -240,7 +241,9 @@ def wl_proxy_destroy(proxy: WLPtr):
 
 
 def wl_proxy_marshal_array(
-    proxy: WLPtr, opcode: UInt32, args: Pointer[WLArgument, MutUntrackedOrigin]
+    proxy: WLPtr,
+    opcode: UInt32,
+    args: Pointer[WLArgument, MutUnsafeUntrackedOrigin],
 ):
     external_call["wl_proxy_marshal_array", NoneType](proxy, opcode, args)
 
@@ -248,7 +251,7 @@ def wl_proxy_marshal_array(
 def wl_proxy_marshal_array_constructor_versioned(
     proxy: WLPtr,
     opcode: UInt32,
-    args: Pointer[WLArgument, MutUntrackedOrigin],
+    args: Pointer[WLArgument, MutUnsafeUntrackedOrigin],
     iface: WLPtr,
     version: UInt32,
 ) -> WLPtr:
@@ -260,7 +263,7 @@ def wl_proxy_marshal_array_constructor_versioned(
 def wl_proxy_marshal_array_flags(
     proxy: WLPtr,
     opcode: UInt32,
-    args: Pointer[WLArgument, MutUntrackedOrigin],
+    args: Pointer[WLArgument, MutUnsafeUntrackedOrigin],
     iface: WLPtr,
     version: UInt32,
     flags: UInt32,
@@ -324,14 +327,18 @@ struct WLArgument(Copyable, Movable):
             self.raw[i] = existing.raw[i]
 
     @staticmethod
-    def store32(b: Pointer[Byte, MutUntrackedOrigin], off: Int, value: Int32):
+    def store32(
+        b: Pointer[Byte, MutUnsafeUntrackedOrigin], off: Int, value: Int32
+    ):
         b[unsafe_offset=off] = Byte(value & 0xFF)
         b[unsafe_offset=off + 1] = Byte((value >> 8) & 0xFF)
         b[unsafe_offset=off + 2] = Byte((value >> 16) & 0xFF)
         b[unsafe_offset=off + 3] = Byte((value >> 24) & 0xFF)
 
     @staticmethod
-    def store64(b: Pointer[Byte, MutUntrackedOrigin], off: Int, value: UInt):
+    def store64(
+        b: Pointer[Byte, MutUnsafeUntrackedOrigin], off: Int, value: UInt
+    ):
         b[unsafe_offset=off] = Byte(value & 0xFF)
         b[unsafe_offset=off + 1] = Byte((value >> 8) & 0xFF)
         b[unsafe_offset=off + 2] = Byte((value >> 16) & 0xFF)
@@ -344,7 +351,7 @@ struct WLArgument(Copyable, Movable):
     @staticmethod
     def make_i(value: Int32) -> Self:
         var a = Self()
-        var bp = Pointer[Byte, MutUntrackedOrigin](
+        var bp = Pointer[Byte, MutUnsafeUntrackedOrigin](
             unsafe_from_address=Int(a.raw.unsafe_ptr())
         )
         Self.store32(bp, 0, value)
@@ -354,7 +361,7 @@ struct WLArgument(Copyable, Movable):
     def make_u(value: UInt32) -> Self:
         var a = Self()
         var bits: UInt = UInt(value)
-        var bp = Pointer[Byte, MutUntrackedOrigin](
+        var bp = Pointer[Byte, MutUnsafeUntrackedOrigin](
             unsafe_from_address=Int(a.raw.unsafe_ptr())
         )
         Self.store32(bp, 0, Int32(bits))
@@ -389,7 +396,7 @@ struct WLArgument(Copyable, Movable):
     @staticmethod
     def _from_ptr(val: UInt) -> Self:
         var a = Self()
-        var bp = Pointer[Byte, MutUntrackedOrigin](
+        var bp = Pointer[Byte, MutUnsafeUntrackedOrigin](
             unsafe_from_address=Int(a.raw.unsafe_ptr())
         )
         Self.store64(bp, 0, val)

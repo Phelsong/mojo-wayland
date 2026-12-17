@@ -28,7 +28,7 @@ from wayland.gen.wayland import (
 #   arg0 = name (u), arg1 = interface (s, malloc'd copy), arg2 = version (i)
 
 
-def arg_as_string(a: WLArgument) -> String:
+def arg_as_string(a: WLArgument) raises -> String:
     """Decode a malloc'd NUL-terminated 's' WLArgument into a Mojo String."""
     # reconstruct the pointer from the little-endian bytes in the slot
     var addr = 0
@@ -38,15 +38,19 @@ def arg_as_string(a: WLArgument) -> String:
     # and the byte→String conversion goes through the `from_utf8` kwarg
     # (plain `String(bytes)` hits the Writable overload and renders the
     # decimal byte list as text).
-    var ptr = Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr)
+    # 1.3: `from_utf8` now raises UTF8Error on invalid UTF-8, so this
+    # helper is `raises`; main() already propagates.
+    var ptr = Pointer[c_char, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=addr
+    )
     return String(from_utf8=CStringSpan(unsafe_from_ptr=ptr).as_bytes())
 
 
-def arg_as_cptr(a: WLArgument) -> Pointer[Int8, MutUntrackedOrigin]:
+def arg_as_cptr(a: WLArgument) -> Pointer[Int8, MutUnsafeUntrackedOrigin]:
     var addr = 0
     for i in range(8):
         addr = addr | (Int(a.raw[i]) << (8 * i))
-    return Pointer[Int8, MutUntrackedOrigin](unsafe_from_address=addr)
+    return Pointer[Int8, MutUnsafeUntrackedOrigin](unsafe_from_address=addr)
 
 
 def arg_as_uint(a: WLArgument) -> UInt32:
@@ -102,7 +106,7 @@ def main() raises:
         )
         # rebuild the byte pointer for free (shim hands back malloc'd copies)
     _shim_string_free(
-        Pointer[Byte, MutUntrackedOrigin](
+        Pointer[Byte, MutUnsafeUntrackedOrigin](
             unsafe_from_address=Int(arg_as_cptr(args[unsafe_offset=1]))
         )
     )

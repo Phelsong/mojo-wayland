@@ -97,13 +97,13 @@ comptime STRIDE = WIDTH * 4
 comptime POOL_SIZE = STRIDE * HEIGHT
 
 
-def str_to_cptr(s: String) -> Pointer[Int8, MutUntrackedOrigin]:
+def str_to_cptr(s: String) -> Pointer[Int8, MutUnsafeUntrackedOrigin]:
     """NUL-terminated heap copy of a Mojo String (leaked — test lifetime)."""
     # copy into a mutable local so as_c_string_span is usable
     var tmp: String = s
     var cs = tmp.as_c_string_span()
     var n = len(cs)
-    var buf = Pointer[Int8, MutUntrackedOrigin](
+    var buf = Pointer[Int8, MutUnsafeUntrackedOrigin](
         unsafe_from_address=Int(_malloc(Int(n) + 1))
     )
     var bytes = tmp.as_bytes()
@@ -121,15 +121,17 @@ def arg_as_string(a: WLArgument) raises -> String:
     var addr = 0
     for i in range(8):
         addr = addr | (Int(a.raw[i]) << (8 * i))
-    var ptr = Pointer[c_char, MutUntrackedOrigin](unsafe_from_address=addr)
+    var ptr = Pointer[c_char, MutUnsafeUntrackedOrigin](
+        unsafe_from_address=addr
+    )
     return String(from_utf8=CStringSpan(unsafe_from_ptr=ptr).as_bytes())
 
 
-def arg_as_cptr(a: WLArgument) -> Pointer[Byte, MutUntrackedOrigin]:
+def arg_as_cptr(a: WLArgument) -> Pointer[Byte, MutUnsafeUntrackedOrigin]:
     var addr = 0
     for i in range(8):
         addr = addr | (Int(a.raw[i]) << (8 * i))
-    return Pointer[Byte, MutUntrackedOrigin](unsafe_from_address=addr)
+    return Pointer[Byte, MutUnsafeUntrackedOrigin](unsafe_from_address=addr)
 
 
 def arg_as_uint(a: WLArgument) -> UInt32:
@@ -174,7 +176,7 @@ def find_global(
 
 def store_pixel(base: WLPtr, offset: Int, r: UInt8, g: UInt8, b: UInt8):
     # ARGB8888 little-endian: B, G, R, X byte order in memory
-    var p = Pointer[UInt8, MutUntrackedOrigin](
+    var p = Pointer[UInt8, MutUnsafeUntrackedOrigin](
         unsafe_from_address=Int(base) + offset
     )
     p[unsafe_offset=0] = b
