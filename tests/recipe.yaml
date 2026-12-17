@@ -7,7 +7,7 @@ package:
 
 source:
   - git: https://github.com/Phelsong/mojo-wayland.git
-    rev: 41383a9d90ca0b6f50140a3e4594bdacd4152095
+    rev: 47ede43927b305dbc019d4214a06aee2739d47f1
 
 build:
   number: 0
